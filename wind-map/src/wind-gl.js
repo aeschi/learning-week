@@ -1,0 +1,450 @@
+// WebGL particle wind layer, following the texture-based particle technique from Vladimir Agafonkin
+// See: https://medium.com/@juniormarch48/how-i-built-a-wind-map-with-webgl-d74769282484
+
+function createShader(gl, type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const info = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error(`Shader compile error: ${info}`);
+  }
+  return shader;
+}
+
+function createProgram(gl, vertSrc, fragSrc) {
+  const program = gl.createProgram();
+  gl.attachShader(program, createShader(gl, gl.VERTEX_SHADER, vertSrc));
+  gl.attachShader(program, createShader(gl, gl.FRAGMENT_SHADER, fragSrc));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`Program link error: ${gl.getProgramInfoLog(program)}`);
+  }
+  const wrapper = { program };
+  const numAttribs = gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES);
+  for (let i = 0; i < numAttribs; i++) {
+    const name = gl.getActiveAttrib(program, i).name;
+    wrapper[name] = gl.getAttribLocation(program, name);
+  }
+  const numUniforms = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < numUniforms; i++) {
+    const name = gl.getActiveUniform(program, i).name;
+    wrapper[name] = gl.getUniformLocation(program, name);
+  }
+  return wrapper;
+}
+
+function createTexture(gl, filter, data, width, height) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  if (data instanceof Uint8Array) {
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      width,
+      height,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      data,
+    );
+  } else {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  return texture;
+}
+
+function bindTexture(gl, texture, unit) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+}
+
+function bindFramebuffer(gl, fbo, texture) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  if (texture) {
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      texture,
+      0,
+    );
+  }
+}
+
+// Monochrome blue ramp: weak wind is pale and desaturated, strong wind is a
+// bright, saturated blue.
+const DEFAULT_RAMP_COLORS = {
+  0.0: "#eaf2fb",
+  0.25: "#bcd9f2",
+  0.5: "#7fb8e8",
+  0.75: "#3d8fdb",
+  1.0: "#0050c8",
+};
+
+function createColorRampTexture(gl, colors) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  const gradient = ctx.createLinearGradient(0, 0, 256, 0);
+  for (const stop in colors) {
+    gradient.addColorStop(Number(stop), colors[stop]);
+  }
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 256, 1);
+  return createTexture(gl, gl.LINEAR, canvas);
+}
+
+const QUAD_VERT = `
+  precision mediump float;
+  attribute vec2 a_pos;
+  varying vec2 v_tex_pos;
+  void main() {
+    v_tex_pos = a_pos;
+    gl_Position = vec4(1.0 - 2.0 * a_pos, 0, 1);
+  }
+`;
+
+const SCREEN_FRAG = `
+  precision mediump float;
+  uniform sampler2D u_screen;
+  uniform float u_opacity;
+  varying vec2 v_tex_pos;
+  void main() {
+    vec4 color = texture2D(u_screen, 1.0 - v_tex_pos);
+    gl_FragColor = vec4(floor(255.0 * color * u_opacity) / 255.0);
+  }
+`;
+
+const DRAW_VERT = `
+  precision mediump float;
+  attribute float a_index;
+  uniform sampler2D u_particles;
+  uniform float u_particles_res;
+  uniform mat4 u_matrix;
+  uniform vec4 u_bounds; // west, south, east, north (lon/lat)
+  uniform float u_world_size; // mercator world size in pixels at the current zoom
+  varying vec2 v_particle_pos;
+
+  const float PI = 3.14159265358979323846;
+
+  vec2 lngLatToMercator(vec2 lngLat) {
+    float x = (lngLat.x + 180.0) / 360.0;
+    float sinLat = sin(lngLat.y * PI / 180.0);
+    float y = 0.5 - 0.25 * log((1.0 + sinLat) / (1.0 - sinLat)) / PI;
+    return vec2(x, y);
+  }
+
+  void main() {
+    vec4 color = texture2D(u_particles, vec2(
+      fract(a_index / u_particles_res),
+      floor(a_index / u_particles_res) / u_particles_res));
+    v_particle_pos = vec2(color.r / 255.0 + color.b, color.g / 255.0 + color.a);
+
+    vec2 lngLat = mix(u_bounds.xw, u_bounds.zy, v_particle_pos);
+    vec2 merc = lngLatToMercator(lngLat) * u_world_size;
+    gl_Position = u_matrix * vec4(merc, 0, 1);
+    gl_PointSize = 1.0;
+  }
+`;
+
+const DRAW_FRAG = `
+  precision mediump float;
+  uniform sampler2D u_wind;
+  uniform vec2 u_wind_min;
+  uniform vec2 u_wind_max;
+  uniform sampler2D u_color_ramp;
+  varying vec2 v_particle_pos;
+  void main() {
+    vec2 velocity = mix(u_wind_min, u_wind_max, texture2D(u_wind, v_particle_pos).rg);
+    float speedT = length(velocity) / length(u_wind_max);
+    gl_FragColor = texture2D(u_color_ramp, vec2(speedT, 0.5));
+  }
+`;
+
+const UPDATE_VERT = QUAD_VERT;
+
+const UPDATE_FRAG = `
+  precision highp float;
+  uniform sampler2D u_particles;
+  uniform sampler2D u_wind;
+  uniform vec2 u_wind_min;
+  uniform vec2 u_wind_max;
+  uniform vec4 u_bounds; // west, south, east, north (lon/lat)
+  uniform float u_rand_seed;
+  uniform float u_speed_factor;
+  uniform float u_drop_rate;
+  uniform float u_drop_rate_bump;
+  varying vec2 v_tex_pos;
+
+  float rand(const vec2 co) {
+    float t = dot(vec2(12.9898, 78.233), co);
+    return fract(sin(t) * 43758.5453123);
+  }
+
+  vec2 lookupWind(const vec2 uv) {
+    vec4 raw = texture2D(u_wind, uv);
+    return mix(u_wind_min, u_wind_max, raw.rg);
+  }
+
+  void main() {
+    vec4 color = texture2D(u_particles, v_tex_pos);
+    vec2 pos = vec2(
+      color.r / 255.0 + color.b,
+      color.g / 255.0 + color.a);
+
+    vec2 velocity = lookupWind(pos);
+    float speedT = length(velocity) / length(u_wind_max);
+
+    // account for longitude lines converging toward the poles: the same east-west
+    // ground speed covers more map-space distance at higher latitudes.
+    float lat = mix(u_bounds.w, u_bounds.y, pos.y);
+    float distortion = cos(radians(lat));
+    vec2 offset = vec2(velocity.x / distortion, -velocity.y) * 0.0001 * u_speed_factor;
+    pos = fract(1.0 + pos + offset);
+
+    vec2 seed = (pos + v_tex_pos) * u_rand_seed;
+    float dropRate = u_drop_rate + speedT * u_drop_rate_bump;
+    float drop = step(1.0 - dropRate, rand(seed));
+
+    vec2 randomPos = vec2(
+      rand(seed + 1.3),
+      rand(seed + 2.1));
+    pos = mix(pos, randomPos, drop);
+
+    gl_FragColor = vec4(
+      fract(pos * 255.0),
+      floor(pos * 255.0) / 255.0);
+  }
+`;
+
+export class WindGL {
+  constructor(gl) {
+    this.gl = gl;
+    // Same defaults as Vladimir Agafonkin's webgl-wind demo
+    // (https://github.com/mapbox/webgl-wind/blob/master/src/index.js). These
+    // looked badly oversaturated at first over this smaller, tighter-zoomed area —
+    // that turned out to be a real bug (a missing gl.disable(BLEND), see draw()
+    // below), not something these values needed retuning for.
+    this.fadeOpacity = 0.996;
+    this.speedFactor = 0.25;
+    this.dropRate = 0.003;
+    this.dropRateBump = 0.01;
+    this.numParticles = 4096;
+
+    this.drawProgram = createProgram(gl, DRAW_VERT, DRAW_FRAG);
+    this.screenProgram = createProgram(gl, QUAD_VERT, SCREEN_FRAG);
+    this.updateProgram = createProgram(gl, UPDATE_VERT, UPDATE_FRAG);
+    this.colorRampTexture = createColorRampTexture(gl, DEFAULT_RAMP_COLORS);
+
+    this.quadBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]),
+      gl.STATIC_DRAW,
+    );
+
+    this.framebuffer = gl.createFramebuffer();
+    this._initParticles();
+  }
+
+  _initParticles() {
+    const gl = this.gl;
+    const particleRes = (this.particleStateResolution = Math.ceil(
+      Math.sqrt(this.numParticles),
+    ));
+    this.numParticles = particleRes * particleRes;
+
+    const particleState = new Uint8Array(this.numParticles * 4);
+    for (let i = 0; i < particleState.length; i++) {
+      particleState[i] = Math.floor(Math.random() * 256);
+    }
+
+    this.particleStateTexture0 = createTexture(
+      gl,
+      gl.NEAREST,
+      particleState,
+      particleRes,
+      particleRes,
+    );
+    this.particleStateTexture1 = createTexture(
+      gl,
+      gl.NEAREST,
+      particleState,
+      particleRes,
+      particleRes,
+    );
+
+    const particleIndices = new Float32Array(this.numParticles);
+    for (let i = 0; i < this.numParticles; i++) particleIndices[i] = i;
+    this.particleIndexBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.particleIndexBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, particleIndices, gl.STATIC_DRAW);
+  }
+
+  setWind(windData, imageBitmap) {
+    const gl = this.gl;
+    this.windData = windData;
+    this.windTexture = createTexture(gl, gl.LINEAR, imageBitmap);
+  }
+
+  setNumParticles(numParticles) {
+    const gl = this.gl;
+    gl.deleteTexture(this.particleStateTexture0);
+    gl.deleteTexture(this.particleStateTexture1);
+    gl.deleteBuffer(this.particleIndexBuffer);
+    this.numParticles = numParticles;
+    this._initParticles();
+  }
+
+  resize(width, height) {
+    const gl = this.gl;
+    const emptyPixels = new Uint8Array(width * height * 4);
+    this.backgroundTexture = createTexture(
+      gl,
+      gl.NEAREST,
+      emptyPixels,
+      width,
+      height,
+    );
+    this.screenTexture = createTexture(
+      gl,
+      gl.NEAREST,
+      emptyPixels,
+      width,
+      height,
+    );
+  }
+
+  draw(matrix, bounds, worldSize) {
+    const gl = this.gl;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.STENCIL_TEST);
+    // MapLibre's own layers draw with blending on; without turning it off here,
+    // our offscreen fade pass inherits whatever blend state they left behind and
+    // blends the "faded" frame onto stale texture contents instead of replacing
+    // them outright, so old trails never actually clear.
+    gl.disable(gl.BLEND);
+
+    this._drawScreen(matrix, bounds, worldSize);
+    this._updateParticles(bounds);
+  }
+
+  _drawScreen(matrix, bounds, worldSize) {
+    const gl = this.gl;
+    bindFramebuffer(gl, this.framebuffer, this.screenTexture);
+    gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+
+    this._drawTexture(this.backgroundTexture, this.fadeOpacity);
+    this._drawParticles(matrix, bounds, worldSize);
+
+    bindFramebuffer(gl, null);
+    gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this._drawTexture(this.screenTexture, 1.0);
+    gl.disable(gl.BLEND);
+
+    const temp = this.backgroundTexture;
+    this.backgroundTexture = this.screenTexture;
+    this.screenTexture = temp;
+  }
+
+  _drawTexture(texture, opacity) {
+    const gl = this.gl;
+    const program = this.screenProgram;
+    gl.useProgram(program.program);
+
+    bindTexture(gl, texture, 2);
+    gl.uniform1i(program.u_screen, 2);
+    gl.uniform1f(program.u_opacity, opacity);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+    gl.enableVertexAttribArray(program.a_pos);
+    gl.vertexAttribPointer(program.a_pos, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  _drawParticles(matrix, bounds, worldSize) {
+    const gl = this.gl;
+    const program = this.drawProgram;
+    gl.useProgram(program.program);
+
+    bindTexture(gl, this.windTexture, 0);
+    gl.uniform1i(program.u_wind, 0);
+    bindTexture(gl, this.particleStateTexture0, 1);
+    gl.uniform1i(program.u_particles, 1);
+    bindTexture(gl, this.colorRampTexture, 3);
+    gl.uniform1i(program.u_color_ramp, 3);
+    gl.uniform1f(program.u_particles_res, this.particleStateResolution);
+    gl.uniformMatrix4fv(program.u_matrix, false, matrix);
+    gl.uniform1f(program.u_world_size, worldSize);
+    gl.uniform2f(program.u_wind_min, this.windData.uMin, this.windData.vMin);
+    gl.uniform2f(program.u_wind_max, this.windData.uMax, this.windData.vMax);
+    gl.uniform4f(
+      program.u_bounds,
+      bounds.west,
+      bounds.south,
+      bounds.east,
+      bounds.north,
+    );
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.particleIndexBuffer);
+    gl.enableVertexAttribArray(program.a_index);
+    gl.vertexAttribPointer(program.a_index, 1, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.POINTS, 0, this.numParticles);
+  }
+
+  _updateParticles(bounds) {
+    const gl = this.gl;
+    bindFramebuffer(gl, this.framebuffer, this.particleStateTexture1);
+    gl.viewport(
+      0,
+      0,
+      this.particleStateResolution,
+      this.particleStateResolution,
+    );
+
+    const program = this.updateProgram;
+    gl.useProgram(program.program);
+
+    bindTexture(gl, this.windTexture, 0);
+    gl.uniform1i(program.u_wind, 0);
+    bindTexture(gl, this.particleStateTexture0, 1);
+    gl.uniform1i(program.u_particles, 1);
+
+    gl.uniform1f(program.u_rand_seed, Math.random());
+    gl.uniform2f(program.u_wind_min, this.windData.uMin, this.windData.vMin);
+    gl.uniform2f(program.u_wind_max, this.windData.uMax, this.windData.vMax);
+    gl.uniform4f(
+      program.u_bounds,
+      bounds.west,
+      bounds.south,
+      bounds.east,
+      bounds.north,
+    );
+    gl.uniform1f(program.u_speed_factor, this.speedFactor);
+    gl.uniform1f(program.u_drop_rate, this.dropRate);
+    gl.uniform1f(program.u_drop_rate_bump, this.dropRateBump);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+    gl.enableVertexAttribArray(program.a_pos);
+    gl.vertexAttribPointer(program.a_pos, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    const temp = this.particleStateTexture0;
+    this.particleStateTexture0 = this.particleStateTexture1;
+    this.particleStateTexture1 = temp;
+
+    bindFramebuffer(gl, null);
+  }
+}
