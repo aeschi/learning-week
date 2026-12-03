@@ -12,6 +12,7 @@ export default [
         fetch: "readonly",
         createImageBitmap: "readonly",
         console: "readonly",
+        performance: "readonly",
       },
     },
   },

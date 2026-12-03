@@ -125,7 +125,12 @@ const SCREEN_FRAG = `
 `;
 
 const DRAW_VERT = `
-  precision mediump float;
+  // highp matters here: u_world_size (512 * 2^zoom) grows into the hundreds of
+  // millions at high zoom, and on GPUs that implement mediump as real 16-bit
+  // floats (common on mobile, and some desktop drivers via ANGLE), that
+  // overflows to garbage well before you'd ever zoom in "close" — which looks
+  // exactly like particles silently vanishing.
+  precision highp float;
   attribute float a_index;
   uniform sampler2D u_particles;
   uniform float u_particles_res;
@@ -181,9 +186,12 @@ const UPDATE_FRAG = `
   uniform vec4 u_bounds; // west, south, east, north (lon/lat)
   uniform float u_rand_seed;
   uniform float u_speed_factor;
+  uniform float u_delta_time; // real seconds elapsed since the last update
   uniform float u_drop_rate;
   uniform float u_drop_rate_bump;
   varying vec2 v_tex_pos;
+
+  const float METERS_PER_DEGREE_LAT = 111320.0;
 
   float rand(const vec2 co) {
     float t = dot(vec2(12.9898, 78.233), co);
@@ -204,11 +212,22 @@ const UPDATE_FRAG = `
     vec2 velocity = lookupWind(pos);
     float speedT = length(velocity) / length(u_wind_max);
 
-    // account for longitude lines converging toward the poles: the same east-west
-    // ground speed covers more map-space distance at higher latitudes.
+    // Convert the real wind velocity (m/s) into bounding-box fraction per real
+    // second, so speedFactor==1 genuinely means "real-world speed" regardless of
+    // zoom or how large an area wind.json happens to cover — not an arbitrary
+    // tuning constant. Longitude degrees shrink toward the poles (the same
+    // east-west ground speed covers more degrees at higher latitudes), hence the
+    // distortion correction on the x axis only.
     float lat = mix(u_bounds.w, u_bounds.y, pos.y);
     float distortion = cos(radians(lat));
-    vec2 offset = vec2(velocity.x / distortion, -velocity.y) * 0.0001 * u_speed_factor;
+    float metersPerDegreeLon = METERS_PER_DEGREE_LAT * distortion;
+    float lonSpanDeg = u_bounds.z - u_bounds.x;
+    float latSpanDeg = u_bounds.w - u_bounds.y;
+    vec2 fracPerSecond = vec2(
+      velocity.x / metersPerDegreeLon / lonSpanDeg,
+      -velocity.y / METERS_PER_DEGREE_LAT / latSpanDeg
+    );
+    vec2 offset = fracPerSecond * u_delta_time * u_speed_factor;
     pos = fract(1.0 + pos + offset);
 
     vec2 seed = (pos + v_tex_pos) * u_rand_seed;
@@ -229,16 +248,23 @@ const UPDATE_FRAG = `
 export class WindGL {
   constructor(gl) {
     this.gl = gl;
-    // Same defaults as Vladimir Agafonkin's webgl-wind demo
+    // fadeOpacity/dropRate/dropRateBump are the same defaults as Vladimir
+    // Agafonkin's webgl-wind demo
     // (https://github.com/mapbox/webgl-wind/blob/master/src/index.js). These
     // looked badly oversaturated at first over this smaller, tighter-zoomed area —
     // that turned out to be a real bug (a missing gl.disable(BLEND), see draw()
     // below), not something these values needed retuning for.
     this.fadeOpacity = 0.996;
-    this.speedFactor = 0.25;
+    // speedFactor is calibrated to real time: 1 = true real-world wind speed
+    // (see the update shader). Real wind is only a few m/s, which barely covers
+    // one screen pixel per second at a usable zoom, so 1 looks almost frozen —
+    // 100 plays the animation as if 100 real seconds pass every second, like a
+    // time-lapse, while the underlying physics stays honest.
+    this.speedFactor = 100;
     this.dropRate = 0.003;
     this.dropRateBump = 0.01;
-    this.numParticles = 4096;
+    this.numParticles = 65536;
+    this.lastUpdateTime = null;
 
     this.drawProgram = createProgram(gl, DRAW_VERT, DRAW_FRAG);
     this.screenProgram = createProgram(gl, QUAD_VERT, SCREEN_FRAG);
@@ -422,6 +448,15 @@ export class WindGL {
     bindTexture(gl, this.particleStateTexture0, 1);
     gl.uniform1i(program.u_particles, 1);
 
+    const now = performance.now();
+    // Clamp so a throttled/backgrounded tab doesn't make particles leap across
+    // the map in one giant catch-up step once the page regains focus.
+    const deltaTime =
+      this.lastUpdateTime == null
+        ? 1 / 60
+        : Math.min((now - this.lastUpdateTime) / 1000, 0.1);
+    this.lastUpdateTime = now;
+
     gl.uniform1f(program.u_rand_seed, Math.random());
     gl.uniform2f(program.u_wind_min, this.windData.uMin, this.windData.vMin);
     gl.uniform2f(program.u_wind_max, this.windData.uMax, this.windData.vMax);
@@ -433,6 +468,7 @@ export class WindGL {
       bounds.north,
     );
     gl.uniform1f(program.u_speed_factor, this.speedFactor);
+    gl.uniform1f(program.u_delta_time, deltaTime);
     gl.uniform1f(program.u_drop_rate, this.dropRate);
     gl.uniform1f(program.u_drop_rate_bump, this.dropRateBump);
 

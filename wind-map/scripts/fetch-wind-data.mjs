@@ -81,13 +81,16 @@ console.log("\nDone fetching.");
 let uMin = Infinity,
   uMax = -Infinity,
   vMin = Infinity,
-  vMax = -Infinity;
+  vMax = -Infinity,
+  speedSum = 0;
 for (const { u, v } of results) {
   if (u < uMin) uMin = u;
   if (u > uMax) uMax = u;
   if (v < vMin) vMin = v;
   if (v > vMax) vMax = v;
+  speedSum += Math.hypot(u, v);
 }
+const avgSpeedMs = speedSum / results.length;
 
 const png = new PNG({ width, height });
 for (let row = 0; row < height; row++) {
@@ -118,6 +121,7 @@ const meta = {
   uMax,
   vMin,
   vMax,
+  avgSpeedMs,
 };
 await writeFile(new URL("wind.json", outDir), JSON.stringify(meta, null, 2));
 
