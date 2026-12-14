@@ -79,12 +79,12 @@ function bindFramebuffer(gl, fbo, texture) {
   }
 }
 
-// Slow wind is a dark, saturated blue; strong wind fades toward a light blue.
+// Slow wind is a saturated blue; strong wind fades toward a light blue.
 const RAMP_COLORS = {
-  0.0: "#0a3a8c",
-  0.25: "#0050c8",
-  0.5: "#3d8fdb",
-  0.75: "#7fb8e8",
+  0.0: "#2a7bff",
+  0.25: "#3f93f5",
+  0.5: "#62acf0",
+  0.75: "#93c8f2",
   1.0: "#cfe5fa",
 };
 
@@ -115,11 +115,33 @@ const QUAD_VERT = `
 const SCREEN_FRAG = `
   precision mediump float;
   uniform sampler2D u_screen;
-  uniform float u_opacity;
   varying vec2 v_tex_pos;
   void main() {
-    vec4 color = texture2D(u_screen, 1.0 - v_tex_pos);
-    gl_FragColor = vec4(floor(255.0 * color * u_opacity) / 255.0);
+    gl_FragColor = texture2D(u_screen, 1.0 - v_tex_pos);
+  }
+`;
+
+// The trail texture is 8-bit, so a multiplicative fade can never remove less
+// than one level per frame — that capped every trail at ~255 frames and made
+// darker colours vanish even sooner. Instead, fade linearly by a fractional
+// number of levels per frame and dither the remainder, so on average a
+// full-brightness pixel takes exactly u_fade_step⁻¹·255 frames to disappear.
+const FADE_FRAG = `
+  precision highp float;
+  uniform sampler2D u_screen;
+  uniform float u_fade_step; // 8-bit levels to remove this frame (may be < 1)
+  uniform float u_rand_seed;
+  varying vec2 v_tex_pos;
+
+  float rand(const vec2 co) {
+    float t = dot(vec2(12.9898, 78.233), co);
+    return fract(sin(t) * 43758.5453123);
+  }
+
+  void main() {
+    vec4 levels = floor(texture2D(u_screen, 1.0 - v_tex_pos) * 255.0 + 0.5);
+    float decrement = floor(u_fade_step + rand(v_tex_pos + u_rand_seed));
+    gl_FragColor = max(levels - decrement, 0.0) / 255.0;
   }
 `;
 
@@ -268,7 +290,8 @@ export class WindGL {
     // webgl-wind demo
     // (https://github.com/mapbox/webgl-wind/blob/master/src/index.js) — no
     // longer user-adjustable, but still tuned the same way.
-    this.fadeOpacity = 0.999;
+    // Seconds for a full-brightness trail pixel to fade out completely.
+    this.trailSeconds = 8;
     // speedFactor is calibrated to real time: 1 = true real-world wind speed
     // (see the update shader). Real wind is only a few m/s, which barely covers
     // one screen pixel per second at a usable zoom, so 1 looks almost frozen —
@@ -282,6 +305,7 @@ export class WindGL {
 
     this.drawProgram = createProgram(gl, DRAW_VERT, DRAW_FRAG);
     this.screenProgram = createProgram(gl, QUAD_VERT, SCREEN_FRAG);
+    this.fadeProgram = createProgram(gl, QUAD_VERT, FADE_FRAG);
     this.updateProgram = createProgram(gl, UPDATE_VERT, UPDATE_FRAG);
     this.colorRampTexture = createColorRampTexture(gl, RAMP_COLORS);
 
@@ -375,23 +399,37 @@ export class WindGL {
     // them outright, so old trails never actually clear.
     gl.disable(gl.BLEND);
 
-    this._drawScreen(matrix, bounds, worldSize);
-    this._updateParticles(bounds);
+    const now = performance.now();
+    // Clamp so a throttled/backgrounded tab doesn't make particles leap across
+    // the map in one giant catch-up step once the page regains focus.
+    const deltaTime =
+      this.lastUpdateTime == null
+        ? 1 / 60
+        : Math.min((now - this.lastUpdateTime) / 1000, 0.1);
+    this.lastUpdateTime = now;
+
+    this._drawScreen(matrix, bounds, worldSize, deltaTime);
+    this._updateParticles(bounds, deltaTime);
   }
 
-  _drawScreen(matrix, bounds, worldSize) {
+  _drawScreen(matrix, bounds, worldSize, deltaTime) {
     const gl = this.gl;
     bindFramebuffer(gl, this.framebuffer, this.screenTexture);
     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
 
-    this._drawTexture(this.backgroundTexture, this.fadeOpacity);
+    const fade = this.fadeProgram;
+    gl.useProgram(fade.program);
+    gl.uniform1f(fade.u_fade_step, (255 * deltaTime) / this.trailSeconds);
+    gl.uniform1f(fade.u_rand_seed, Math.random());
+    this._drawTexture(fade, this.backgroundTexture);
     this._drawParticles(matrix, bounds, worldSize);
 
     bindFramebuffer(gl, null);
     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this._drawTexture(this.screenTexture, 1.0);
+    gl.useProgram(this.screenProgram.program);
+    this._drawTexture(this.screenProgram, this.screenTexture);
     gl.disable(gl.BLEND);
 
     const temp = this.backgroundTexture;
@@ -399,14 +437,10 @@ export class WindGL {
     this.screenTexture = temp;
   }
 
-  _drawTexture(texture, opacity) {
+  _drawTexture(program, texture) {
     const gl = this.gl;
-    const program = this.screenProgram;
-    gl.useProgram(program.program);
-
     bindTexture(gl, texture, 2);
     gl.uniform1i(program.u_screen, 2);
-    gl.uniform1f(program.u_opacity, opacity);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
     gl.enableVertexAttribArray(program.a_pos);
@@ -446,7 +480,7 @@ export class WindGL {
     gl.drawArrays(gl.POINTS, 0, this.numParticles);
   }
 
-  _updateParticles(bounds) {
+  _updateParticles(bounds, deltaTime) {
     const gl = this.gl;
     bindFramebuffer(gl, this.framebuffer, this.particleStateTexture1);
     gl.viewport(
@@ -463,15 +497,6 @@ export class WindGL {
     gl.uniform1i(program.u_wind, 0);
     bindTexture(gl, this.particleStateTexture0, 1);
     gl.uniform1i(program.u_particles, 1);
-
-    const now = performance.now();
-    // Clamp so a throttled/backgrounded tab doesn't make particles leap across
-    // the map in one giant catch-up step once the page regains focus.
-    const deltaTime =
-      this.lastUpdateTime == null
-        ? 1 / 60
-        : Math.min((now - this.lastUpdateTime) / 1000, 0.1);
-    this.lastUpdateTime = now;
 
     gl.uniform1f(program.u_rand_seed, Math.random());
     gl.uniform2f(program.u_wind_min, this.windData.uMin, this.windData.vMin);

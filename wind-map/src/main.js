@@ -149,26 +149,26 @@ function downloadScreenshot(map) {
 function setupControls(windGL, map) {
   const el = (id) => document.getElementById(id);
   const particleCount = el("particleCount");
-  const fadeOpacity = el("fadeOpacity");
-  const fadeOpacityValue = el("fadeOpacityValue");
+  const trailLength = el("trailLength");
+  const trailLengthValue = el("trailLengthValue");
   const speedFactor = el("speedFactor");
   const speedFactorValue = el("speedFactorValue");
   const showGrid = el("showGrid");
   const showLabels = el("showLabels");
 
   particleCount.value = String(windGL.numParticles);
-  fadeOpacity.value = String(windGL.fadeOpacity);
-  fadeOpacityValue.textContent = windGL.fadeOpacity.toFixed(3);
+  trailLength.value = String(windGL.trailSeconds);
+  trailLengthValue.textContent = `${windGL.trailSeconds} s`;
   speedFactor.value = String(windGL.speedFactor);
   speedFactorValue.textContent = String(windGL.speedFactor);
 
   particleCount.addEventListener("change", () => {
     windGL.setNumParticles(Number(particleCount.value));
   });
-  fadeOpacity.addEventListener("input", () => {
-    const value = Number(fadeOpacity.value);
-    windGL.fadeOpacity = value;
-    fadeOpacityValue.textContent = value.toFixed(3);
+  trailLength.addEventListener("input", () => {
+    const value = Number(trailLength.value);
+    windGL.trailSeconds = value;
+    trailLengthValue.textContent = `${value} s`;
   });
   speedFactor.addEventListener("input", () => {
     const value = Number(speedFactor.value);
