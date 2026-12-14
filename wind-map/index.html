@@ -360,6 +360,40 @@
       #infoControl:not(.open) .info-panel {
         display: none;
       }
+
+      /* ---- forecast time slider ---- */
+      #timeSlider {
+        position: absolute;
+        left: 50%;
+        bottom: 10px;
+        transform: translateX(-50%);
+        width: min(520px, calc(100% - 110px));
+        box-sizing: border-box;
+        padding: 8px 12px;
+        background: rgba(18, 20, 24, 0.88);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 10px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        color: #e4e7ea;
+        font-size: 13px;
+      }
+      #timeSlider[hidden] {
+        display: none;
+      }
+      #timeSlider .value {
+        min-width: 92px;
+      }
+      #timeSlider .icon-button svg {
+        color: #e4e7ea;
+      }
+      #timeSlider .pause-icon,
+      #timeSlider.playing .play-icon {
+        display: none;
+      }
+      #timeSlider.playing .pause-icon {
+        display: block;
+      }
     </style>
   </head>
   <body>
@@ -387,6 +421,51 @@
           <path d="M12 8h.01" />
         </svg>
       </button>
+    </div>
+
+    <div id="timeSlider" hidden>
+      <div class="control-row" title="Move through the 48-hour forecast.">
+        <button
+          class="icon-button"
+          id="timeSliderPlay"
+          aria-label="Play forecast"
+          title="Play forecast"
+        >
+          <svg
+            class="play-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <polygon points="6 3 20 12 6 21 6 3" />
+          </svg>
+          <svg
+            class="pause-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <rect x="14" y="4" width="4" height="16" rx="1" />
+            <rect x="6" y="4" width="4" height="16" rx="1" />
+          </svg>
+        </button>
+        <input
+          type="range"
+          id="timeSliderInput"
+          min="0"
+          step="any"
+          aria-label="Forecast time"
+        />
+        <span class="value" id="timeSliderValue">—</span>
+      </div>
     </div>
 
     <div id="zoomControls">

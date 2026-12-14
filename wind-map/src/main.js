@@ -66,24 +66,147 @@ async function loadWind() {
   const blob = await imgRes.blob();
 
   if (!index.frames) {
-    return { meta: index, imageBitmap: await createImageBitmap(blob) };
+    return {
+      frames: [index],
+      bitmaps: [await createImageBitmap(blob)],
+      currentIndex: 0,
+    };
   }
 
-  // wind.png stacks one frame per forecast hour; show the latest one that
+  // wind.png stacks one frame per forecast hour; start on the latest one that
   // has already started.
   const now = Date.now();
-  let frameIndex = 0;
+  let currentIndex = 0;
   index.frames.forEach((frame, i) => {
-    if (Date.parse(frame.forecastTime) <= now) frameIndex = i;
+    if (Date.parse(frame.forecastTime) <= now) currentIndex = i;
   });
-  const imageBitmap = await createImageBitmap(
-    blob,
-    0,
-    frameIndex * index.height,
-    index.width,
-    index.height,
+  const bitmaps = await Promise.all(
+    index.frames.map((_, i) =>
+      createImageBitmap(blob, 0, i * index.height, index.width, index.height),
+    ),
   );
-  return { meta: { ...index, ...index.frames[frameIndex] }, imageBitmap };
+  const frames = index.frames.map((frame) => ({ ...index, ...frame }));
+  return { frames, bitmaps, currentIndex };
+}
+
+function showFrameInfo(meta) {
+  const forecastLine = meta.forecastTime
+    ? `<div class="info-line"><span class="k">Forecast:</span>${formatDateTime(new Date(meta.forecastTime))}</div>`
+    : "";
+  document.getElementById("infoPanel").innerHTML =
+    `<div class="info-line"><span class="k">Wind:</span>${meta.source}</div>` +
+    forecastLine +
+    (meta.runInitTime
+      ? `<div class="info-line"><span class="k">Model run:</span>${formatDateTime(new Date(meta.runInitTime))}</div>`
+      : "") +
+    `<div class="info-line"><span class="k">Fetched:</span>${formatDateTime(new Date(meta.fetchedAt))}</div>` +
+    `<div class="info-line attribution">OpenFreeMap © OpenMapTiles Data from OpenStreetMap</div>`;
+
+  document.getElementById("forecastValue").textContent = meta.forecastTime
+    ? formatDateTime(new Date(meta.forecastTime))
+    : "—";
+  document.getElementById("legendMin").textContent =
+    `${meta.minSpeedMs.toFixed(1)} m/s`;
+  document.getElementById("legendMax").textContent =
+    `${meta.maxSpeedMs.toFixed(1)} m/s`;
+  document.getElementById("legendAvgValue").textContent =
+    `${meta.avgSpeedMs.toFixed(1)} m/s`;
+  const avgFraction =
+    (meta.avgSpeedMs - meta.minSpeedMs) /
+    (meta.maxSpeedMs - meta.minSpeedMs || 1);
+  document.getElementById("legendAvgMarker").style.left =
+    `${avgFraction * 100}%`;
+}
+
+const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+
+function formatSliderTime(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${WEEKDAYS[date.getDay()]} ${pad(date.getDate())}.${pad(date.getMonth() + 1)}. ${pad(date.getHours())}:00`;
+}
+
+const PLAYBACK_SECONDS_PER_HOUR = 1;
+
+function setupTimeSlider(frames, currentIndex, onChange) {
+  const container = document.getElementById("timeSlider");
+  if (frames.length < 2) return;
+
+  const slider = document.getElementById("timeSliderInput");
+  const value = document.getElementById("timeSliderValue");
+  const playButton = document.getElementById("timeSliderPlay");
+  const lastIndex = frames.length - 1;
+  let shownIndex = currentIndex;
+  let animationId = null;
+  let lastTimestamp = 0;
+
+  slider.max = String(lastIndex);
+  slider.value = String(currentIndex);
+  value.textContent = formatSliderTime(
+    new Date(frames[currentIndex].forecastTime),
+  );
+  container.hidden = false;
+
+  // The slider moves continuously; the wind data only switches once it has
+  // passed the halfway point to the next hour.
+  function showPosition(position) {
+    const i = Math.round(position);
+    if (i === shownIndex) return;
+    shownIndex = i;
+    value.textContent = formatSliderTime(new Date(frames[i].forecastTime));
+    onChange(i);
+  }
+
+  function setPlaying(playing) {
+    container.classList.toggle("playing", playing);
+    const label = playing ? "Pause forecast" : "Play forecast";
+    playButton.setAttribute("aria-label", label);
+    playButton.title = label;
+  }
+
+  function tick(timestamp) {
+    const position = Math.min(
+      lastIndex,
+      Number(slider.value) +
+        (timestamp - lastTimestamp) / 1000 / PLAYBACK_SECONDS_PER_HOUR,
+    );
+    lastTimestamp = timestamp;
+    slider.value = String(position);
+    showPosition(position);
+    if (position >= lastIndex) {
+      pause();
+      return;
+    }
+    animationId = requestAnimationFrame(tick);
+  }
+
+  function play() {
+    if (Number(slider.value) >= lastIndex) slider.value = "0";
+    lastTimestamp = performance.now();
+    animationId = requestAnimationFrame(tick);
+    setPlaying(true);
+  }
+
+  function pause() {
+    cancelAnimationFrame(animationId);
+    animationId = null;
+    slider.value = String(shownIndex);
+    setPlaying(false);
+  }
+
+  playButton.addEventListener("click", () => {
+    if (animationId === null) play();
+    else pause();
+  });
+
+  slider.addEventListener("input", () => {
+    const position = Number(slider.value);
+    if (animationId !== null) pause();
+    slider.value = String(position);
+    showPosition(position);
+  });
+  slider.addEventListener("change", () => {
+    slider.value = String(shownIndex);
+  });
 }
 
 // The grid of points the wind texture was actually sampled on (see
@@ -198,34 +321,9 @@ function setupControls(windGL, map) {
 }
 
 map.on("load", async () => {
-  const { meta, imageBitmap } = await loadWind();
-
-  const forecastLine = meta.forecastTime
-    ? `<div class="info-line"><span class="k">Forecast:</span>${formatDateTime(new Date(meta.forecastTime))}</div>`
-    : "";
-  document.getElementById("infoPanel").innerHTML =
-    `<div class="info-line"><span class="k">Wind:</span>${meta.source}</div>` +
-    forecastLine +
-    (meta.runInitTime
-      ? `<div class="info-line"><span class="k">Model run:</span>${formatDateTime(new Date(meta.runInitTime))}</div>`
-      : "") +
-    `<div class="info-line"><span class="k">Fetched:</span>${formatDateTime(new Date(meta.fetchedAt))}</div>` +
-    `<div class="info-line attribution">OpenFreeMap © OpenMapTiles Data from OpenStreetMap</div>`;
-
-  document.getElementById("forecastValue").textContent = meta.forecastTime
-    ? formatDateTime(new Date(meta.forecastTime))
-    : "—";
-  document.getElementById("legendMin").textContent =
-    `${meta.minSpeedMs.toFixed(1)} m/s`;
-  document.getElementById("legendMax").textContent =
-    `${meta.maxSpeedMs.toFixed(1)} m/s`;
-  document.getElementById("legendAvgValue").textContent =
-    `${meta.avgSpeedMs.toFixed(1)} m/s`;
-  const avgFraction =
-    (meta.avgSpeedMs - meta.minSpeedMs) /
-    (meta.maxSpeedMs - meta.minSpeedMs || 1);
-  document.getElementById("legendAvgMarker").style.left =
-    `${avgFraction * 100}%`;
+  const { frames, bitmaps, currentIndex } = await loadWind();
+  const meta = frames[currentIndex];
+  showFrameInfo(meta);
 
   // Don't let the camera show anything outside the area we actually have wind
   // data for.
@@ -260,7 +358,7 @@ map.on("load", async () => {
 
     onAdd(_map, gl) {
       windGL = new WindGL(gl);
-      windGL.setWind(meta, imageBitmap);
+      windGL.setWind(meta, bitmaps[currentIndex]);
       lastWidth = gl.canvas.width;
       lastHeight = gl.canvas.height;
       windGL.resize(lastWidth, lastHeight);
@@ -292,4 +390,8 @@ map.on("load", async () => {
   });
 
   setupControls(windGL, map);
+  setupTimeSlider(frames, currentIndex, (i) => {
+    windGL.setWind(frames[i], bitmaps[i]);
+    showFrameInfo(frames[i]);
+  });
 });

@@ -13,6 +13,8 @@ export default [
         createImageBitmap: "readonly",
         console: "readonly",
         performance: "readonly",
+        requestAnimationFrame: "readonly",
+        cancelAnimationFrame: "readonly",
         location: "readonly",
         URLSearchParams: "readonly",
         URL: "readonly",

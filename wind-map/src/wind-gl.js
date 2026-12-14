@@ -320,7 +320,7 @@ export class WindGL {
       gl.RGBA32F !== undefined &&
       gl.getExtension("EXT_color_buffer_float") !== null;
     // Seconds for a full-brightness trail pixel to fade out completely.
-    this.trailSeconds = 8;
+    this.trailSeconds = 4;
     // speedFactor is calibrated to real time: 1 = true real-world wind speed
     // (see the update shader). Real wind is only a few m/s, which barely covers
     // one screen pixel per second at a usable zoom, so 1 looks almost frozen —
@@ -398,6 +398,7 @@ export class WindGL {
   setWind(windData, imageBitmap) {
     const gl = this.gl;
     this.windData = windData;
+    if (this.windTexture) gl.deleteTexture(this.windTexture);
     this.windTexture = createTexture(gl, gl.LINEAR, imageBitmap);
   }
 
