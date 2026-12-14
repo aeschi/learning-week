@@ -1,5 +1,10 @@
-import { Map } from "maplibre-gl";
+import { Map, setWorkerUrl } from "maplibre-gl";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { WindGL } from "./wind-gl.js";
+
+// MapLibre looks for its worker next to its own module, which no longer
+// exists once Vite bundles it, so ship the worker as an asset instead.
+setWorkerUrl(workerUrl);
 
 // The dark style's place labels (city/town/village/suburb/neighbourhood) default
 // to a dim rgb(101,101,101), which is hard to read against its near-black
