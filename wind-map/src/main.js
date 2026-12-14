@@ -1,4 +1,4 @@
-import { Map, AttributionControl } from "maplibre-gl";
+import { Map } from "maplibre-gl";
 import { WindGL } from "./wind-gl.js";
 
 // The dark style's place labels (city/town/village/suburb/neighbourhood) default
@@ -22,43 +22,63 @@ function brightenDarkLabels(map) {
   }
 }
 
+function formatDateTime(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const day = pad(date.getDate());
+  const month = pad(date.getMonth() + 1);
+  const year = String(date.getFullYear()).slice(-2);
+  return `${day}.${month}.${year} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 const map = new Map({
   container: "map",
   style: "https://tiles.openfreemap.org/styles/dark",
   center: [13.32, 52.53], // Berlin and its immediate surroundings
   zoom: 9.3,
-  maxZoom: 19,
-  attributionControl: false, // replaced below with one we can update with wind info
+  maxZoom: 15,
+  attributionControl: false, // replaced by the custom #infoControl below
+  // Needed so the canvas still holds the last-drawn frame when the
+  // screenshot button reads it — by default WebGL may clear it right after
+  // compositing.
+  canvasContextAttributes: { preserveDrawingBuffer: true },
 });
 
-// MapLibre's "compact" attribution starts expanded by design and only
-// collapses once the user first drags the map (see _updateCompactMinimize in
-// its source) — there's no public option for "start collapsed", so force it
-// right after adding, the same way that internal method does.
-function collapseAttribution() {
-  const el = document.querySelector(".maplibregl-ctrl-attrib");
-  if (el) {
-    el.classList.remove("maplibregl-compact-show");
-    el.removeAttribute("open");
-  }
-}
-
-let attribution = new AttributionControl({
-  compact: true,
-  customAttribution: "Loading wind data…",
+document.getElementById("infoToggle").addEventListener("click", () => {
+  document.getElementById("infoControl").classList.toggle("open");
 });
-map.addControl(attribution, "bottom-right");
-collapseAttribution();
 
 async function loadWind() {
-  const metaRes = await fetch("/wind/wind.json");
-  const meta = await metaRes.json();
+  // ?testWind=1 swaps in scripts/generate-test-wind.mjs's synthetic grid (one
+  // column per heading degree, 1-10 m/s down the rows) for checking the
+  // speed->color mapping without touching the real fetched data.
+  const useTestWind = new URLSearchParams(location.search).has("testWind");
+  const prefix = `${import.meta.env.BASE_URL}wind/${useTestWind ? "test-wind" : "wind"}`;
 
-  const imgRes = await fetch("/wind/wind.png");
+  const metaRes = await fetch(`${prefix}.json`);
+  const index = await metaRes.json();
+
+  const imgRes = await fetch(`${prefix}.png`);
   const blob = await imgRes.blob();
-  const imageBitmap = await createImageBitmap(blob);
 
-  return { meta, imageBitmap };
+  if (!index.frames) {
+    return { meta: index, imageBitmap: await createImageBitmap(blob) };
+  }
+
+  // wind.png stacks one frame per forecast hour; show the latest one that
+  // has already started.
+  const now = Date.now();
+  let frameIndex = 0;
+  index.frames.forEach((frame, i) => {
+    if (Date.parse(frame.forecastTime) <= now) frameIndex = i;
+  });
+  const imageBitmap = await createImageBitmap(
+    blob,
+    0,
+    frameIndex * index.height,
+    index.width,
+    index.height,
+  );
+  return { meta: { ...index, ...index.frames[frameIndex] }, imageBitmap };
 }
 
 // The grid of points the wind texture was actually sampled on (see
@@ -98,6 +118,29 @@ function gridGeoJSON(meta) {
   return { type: "FeatureCollection", features };
 }
 
+function setLabelsVisible(map, visible) {
+  for (const layer of map.getStyle().layers) {
+    if (layer.type === "symbol") {
+      map.setLayoutProperty(
+        layer.id,
+        "visibility",
+        visible ? "visible" : "none",
+      );
+    }
+  }
+}
+
+function downloadScreenshot(map) {
+  map.getCanvas().toBlob((blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `wind-map-${Date.now()}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
+
 function setupControls(windGL, map) {
   const el = (id) => document.getElementById(id);
   const particleCount = el("particleCount");
@@ -105,22 +148,14 @@ function setupControls(windGL, map) {
   const fadeOpacityValue = el("fadeOpacityValue");
   const speedFactor = el("speedFactor");
   const speedFactorValue = el("speedFactorValue");
-  const dropRate = el("dropRate");
-  const dropRateValue = el("dropRateValue");
-  const dropRateBump = el("dropRateBump");
-  const dropRateBumpValue = el("dropRateBumpValue");
   const showGrid = el("showGrid");
-  const zoomValue = el("zoomValue");
+  const showLabels = el("showLabels");
 
   particleCount.value = String(windGL.numParticles);
   fadeOpacity.value = String(windGL.fadeOpacity);
   fadeOpacityValue.textContent = windGL.fadeOpacity.toFixed(3);
   speedFactor.value = String(windGL.speedFactor);
   speedFactorValue.textContent = String(windGL.speedFactor);
-  dropRate.value = String(windGL.dropRate);
-  dropRateValue.textContent = windGL.dropRate.toFixed(3);
-  dropRateBump.value = String(windGL.dropRateBump);
-  dropRateBumpValue.textContent = windGL.dropRateBump.toFixed(3);
 
   particleCount.addEventListener("change", () => {
     windGL.setNumParticles(Number(particleCount.value));
@@ -135,16 +170,6 @@ function setupControls(windGL, map) {
     windGL.speedFactor = value;
     speedFactorValue.textContent = String(value);
   });
-  dropRate.addEventListener("input", () => {
-    const value = Number(dropRate.value);
-    windGL.dropRate = value;
-    dropRateValue.textContent = value.toFixed(3);
-  });
-  dropRateBump.addEventListener("input", () => {
-    const value = Number(dropRateBump.value);
-    windGL.dropRateBump = value;
-    dropRateBumpValue.textContent = value.toFixed(3);
-  });
   showGrid.addEventListener("change", () => {
     map.setLayoutProperty(
       "wind-grid",
@@ -152,12 +177,9 @@ function setupControls(windGL, map) {
       showGrid.checked ? "visible" : "none",
     );
   });
-
-  const updateZoom = () => {
-    zoomValue.textContent = map.getZoom().toFixed(2);
-  };
-  updateZoom();
-  map.on("zoom", updateZoom);
+  showLabels.addEventListener("change", () => {
+    setLabelsVisible(map, showLabels.checked);
+  });
 
   el("controlsToggle").addEventListener("click", () => {
     el("controls").classList.toggle("collapsed");
@@ -165,26 +187,40 @@ function setupControls(windGL, map) {
 
   el("zoomIn").addEventListener("click", () => map.zoomIn());
   el("zoomOut").addEventListener("click", () => map.zoomOut());
+  el("downloadScreenshot").addEventListener("click", () =>
+    downloadScreenshot(map),
+  );
 }
 
 map.on("load", async () => {
   const { meta, imageBitmap } = await loadWind();
 
-  // AttributionControl has no public API to update customAttribution after
-  // construction, so swap in a new instance now that the real wind info is
-  // known.
-  map.removeControl(attribution);
-  attribution = new AttributionControl({
-    compact: true,
-    customAttribution:
-      `Wind: ${meta.source} | Forecast ${meta.forecastTime} | ` +
-      `Fetched ${new Date(meta.fetchedAt).toLocaleString()}`,
-  });
-  map.addControl(attribution, "bottom-right");
-  collapseAttribution();
+  const forecastLine = meta.forecastTime
+    ? `<div class="info-line"><span class="k">Forecast:</span>${formatDateTime(new Date(meta.forecastTime))}</div>`
+    : "";
+  document.getElementById("infoPanel").innerHTML =
+    `<div class="info-line"><span class="k">Wind:</span>${meta.source}</div>` +
+    forecastLine +
+    (meta.runInitTime
+      ? `<div class="info-line"><span class="k">Model run:</span>${formatDateTime(new Date(meta.runInitTime))}</div>`
+      : "") +
+    `<div class="info-line"><span class="k">Fetched:</span>${formatDateTime(new Date(meta.fetchedAt))}</div>` +
+    `<div class="info-line attribution">OpenFreeMap © OpenMapTiles Data from OpenStreetMap</div>`;
 
-  document.getElementById("avgSpeedValue").textContent =
+  document.getElementById("forecastValue").textContent = meta.forecastTime
+    ? formatDateTime(new Date(meta.forecastTime))
+    : "—";
+  document.getElementById("legendMin").textContent =
+    `${meta.minSpeedMs.toFixed(1)} m/s`;
+  document.getElementById("legendMax").textContent =
+    `${meta.maxSpeedMs.toFixed(1)} m/s`;
+  document.getElementById("legendAvgValue").textContent =
     `${meta.avgSpeedMs.toFixed(1)} m/s`;
+  const avgFraction =
+    (meta.avgSpeedMs - meta.minSpeedMs) /
+    (meta.maxSpeedMs - meta.minSpeedMs || 1);
+  document.getElementById("legendAvgMarker").style.left =
+    `${avgFraction * 100}%`;
 
   // Don't let the camera show anything outside the area we actually have wind
   // data for.
@@ -212,22 +248,6 @@ map.on("load", async () => {
   let lastWidth = 0;
   let lastHeight = 0;
 
-  const fpsValue = document.getElementById("fpsValue");
-  let frameCount = 0;
-  let fpsWindowStart = performance.now();
-  function tickFps() {
-    frameCount++;
-    const now = performance.now();
-    const elapsed = now - fpsWindowStart;
-    // Update roughly twice a second rather than every frame, or the number
-    // would be unreadably jittery.
-    if (elapsed >= 500) {
-      fpsValue.textContent = Math.round((frameCount / elapsed) * 1000);
-      frameCount = 0;
-      fpsWindowStart = now;
-    }
-  }
-
   map.addLayer({
     id: "wind-particles",
     type: "custom",
@@ -243,7 +263,6 @@ map.on("load", async () => {
 
     render(gl, options) {
       if (!windGL) return;
-      tickFps();
       if (gl.canvas.width !== lastWidth || gl.canvas.height !== lastHeight) {
         lastWidth = gl.canvas.width;
         lastHeight = gl.canvas.height;

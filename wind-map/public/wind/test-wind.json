@@ -1,0 +1,20 @@
+{
+  "source": "Synthetic test grid (every heading degree x 1-10 m/s)",
+  "forecastTime": null,
+  "fetchedAt": "2026-12-03T14:14:28.063Z",
+  "width": 360,
+  "height": 50,
+  "bounds": {
+    "west": 12.7,
+    "east": 13.94,
+    "south": 52.26,
+    "north": 52.8
+  },
+  "uMin": -10,
+  "uMax": 10,
+  "vMin": -10,
+  "vMax": 10,
+  "avgSpeedMs": 5.499999999999983,
+  "minSpeedMs": 0.9999999999999998,
+  "maxSpeedMs": 10.000000000000002
+}

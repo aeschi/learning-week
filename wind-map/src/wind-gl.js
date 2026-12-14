@@ -79,14 +79,13 @@ function bindFramebuffer(gl, fbo, texture) {
   }
 }
 
-// Monochrome blue ramp: weak wind is pale and desaturated, strong wind is a
-// bright, saturated blue.
-const DEFAULT_RAMP_COLORS = {
-  0.0: "#eaf2fb",
-  0.25: "#bcd9f2",
-  0.5: "#7fb8e8",
-  0.75: "#3d8fdb",
-  1.0: "#0050c8",
+// Slow wind is a dark, saturated blue; strong wind fades toward a light blue.
+const RAMP_COLORS = {
+  0.0: "#0a3a8c",
+  0.25: "#0050c8",
+  0.5: "#3d8fdb",
+  0.75: "#7fb8e8",
+  1.0: "#cfe5fa",
 };
 
 function createColorRampTexture(gl, colors) {
@@ -166,11 +165,22 @@ const DRAW_FRAG = `
   uniform sampler2D u_wind;
   uniform vec2 u_wind_min;
   uniform vec2 u_wind_max;
+  // True min/max |velocity| in the grid. The ramp stretches across this
+  // range (not 0-to-max) so a day with a narrow speed spread still uses the
+  // full dark-to-light gradient instead of being squeezed into one end of it.
+  uniform float u_min_speed;
+  uniform float u_max_speed;
   uniform sampler2D u_color_ramp;
   varying vec2 v_particle_pos;
+
   void main() {
     vec2 velocity = mix(u_wind_min, u_wind_max, texture2D(u_wind, v_particle_pos).rg);
-    float speedT = length(velocity) / length(u_wind_max);
+    float speedT = clamp(
+      (length(velocity) - u_min_speed) / max(u_max_speed - u_min_speed, 0.0001),
+      0.0,
+      1.0
+    );
+
     gl_FragColor = texture2D(u_color_ramp, vec2(speedT, 0.5));
   }
 `;
@@ -183,6 +193,8 @@ const UPDATE_FRAG = `
   uniform sampler2D u_wind;
   uniform vec2 u_wind_min;
   uniform vec2 u_wind_max;
+  uniform float u_min_speed; // true min |velocity| in the grid
+  uniform float u_max_speed; // true max |velocity| in the grid
   uniform vec4 u_bounds; // west, south, east, north (lon/lat)
   uniform float u_rand_seed;
   uniform float u_speed_factor;
@@ -210,7 +222,11 @@ const UPDATE_FRAG = `
       color.g / 255.0 + color.a);
 
     vec2 velocity = lookupWind(pos);
-    float speedT = length(velocity) / length(u_wind_max);
+    float speedT = clamp(
+      (length(velocity) - u_min_speed) / max(u_max_speed - u_min_speed, 0.0001),
+      0.0,
+      1.0
+    );
 
     // Convert the real wind velocity (m/s) into bounding-box fraction per real
     // second, so speedFactor==1 genuinely means "real-world speed" regardless of
@@ -248,28 +264,26 @@ const UPDATE_FRAG = `
 export class WindGL {
   constructor(gl) {
     this.gl = gl;
-    // fadeOpacity/dropRate/dropRateBump are the same defaults as Vladimir
-    // Agafonkin's webgl-wind demo
-    // (https://github.com/mapbox/webgl-wind/blob/master/src/index.js). These
-    // looked badly oversaturated at first over this smaller, tighter-zoomed area —
-    // that turned out to be a real bug (a missing gl.disable(BLEND), see draw()
-    // below), not something these values needed retuning for.
-    this.fadeOpacity = 0.996;
+    // dropRate/dropRateBump are the same defaults as Vladimir Agafonkin's
+    // webgl-wind demo
+    // (https://github.com/mapbox/webgl-wind/blob/master/src/index.js) — no
+    // longer user-adjustable, but still tuned the same way.
+    this.fadeOpacity = 0.999;
     // speedFactor is calibrated to real time: 1 = true real-world wind speed
     // (see the update shader). Real wind is only a few m/s, which barely covers
     // one screen pixel per second at a usable zoom, so 1 looks almost frozen —
-    // 100 plays the animation as if 100 real seconds pass every second, like a
+    // 200 plays the animation as if 200 real seconds pass every second, like a
     // time-lapse, while the underlying physics stays honest.
-    this.speedFactor = 100;
+    this.speedFactor = 200;
     this.dropRate = 0.003;
     this.dropRateBump = 0.01;
-    this.numParticles = 65536;
+    this.numParticles = 16384;
     this.lastUpdateTime = null;
 
     this.drawProgram = createProgram(gl, DRAW_VERT, DRAW_FRAG);
     this.screenProgram = createProgram(gl, QUAD_VERT, SCREEN_FRAG);
     this.updateProgram = createProgram(gl, UPDATE_VERT, UPDATE_FRAG);
-    this.colorRampTexture = createColorRampTexture(gl, DEFAULT_RAMP_COLORS);
+    this.colorRampTexture = createColorRampTexture(gl, RAMP_COLORS);
 
     this.quadBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
@@ -416,6 +430,8 @@ export class WindGL {
     gl.uniform1f(program.u_world_size, worldSize);
     gl.uniform2f(program.u_wind_min, this.windData.uMin, this.windData.vMin);
     gl.uniform2f(program.u_wind_max, this.windData.uMax, this.windData.vMax);
+    gl.uniform1f(program.u_min_speed, this.windData.minSpeedMs);
+    gl.uniform1f(program.u_max_speed, this.windData.maxSpeedMs);
     gl.uniform4f(
       program.u_bounds,
       bounds.west,
@@ -460,6 +476,8 @@ export class WindGL {
     gl.uniform1f(program.u_rand_seed, Math.random());
     gl.uniform2f(program.u_wind_min, this.windData.uMin, this.windData.vMin);
     gl.uniform2f(program.u_wind_max, this.windData.uMax, this.windData.vMax);
+    gl.uniform1f(program.u_min_speed, this.windData.minSpeedMs);
+    gl.uniform1f(program.u_max_speed, this.windData.maxSpeedMs);
     gl.uniform4f(
       program.u_bounds,
       bounds.west,

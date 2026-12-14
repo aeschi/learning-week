@@ -9,6 +9,11 @@
       rel="stylesheet"
       href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css"
     />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;600;700&display=swap"
+    />
     <style>
       html,
       body,
@@ -18,7 +23,12 @@
         width: 100%;
       }
       body {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family:
+          "Host Grotesk",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
       }
       /* ---- controls panel ---- */
       #controls {
@@ -62,7 +72,7 @@
         display: none;
       }
       .panel-body {
-        padding: 2px 12px 12px;
+        padding: 10px 12px 12px;
         display: flex;
         flex-direction: column;
         gap: 11px;
@@ -95,6 +105,80 @@
       }
       .control-row.readout .value {
         color: #6fcf97;
+      }
+      .legend-row {
+        align-items: flex-start;
+      }
+      .legend {
+        flex: 1;
+        min-width: 0;
+      }
+      .legend .label {
+        display: block;
+        margin-bottom: 5px;
+      }
+      .legend-bar-wrap {
+        position: relative;
+        padding-top: 16px;
+      }
+      .legend-bar {
+        height: 10px;
+        border-radius: 4px;
+        background: linear-gradient(
+          to right,
+          #0a3a8c 0%,
+          #0050c8 25%,
+          #3d8fdb 50%,
+          #7fb8e8 75%,
+          #cfe5fa 100%
+        );
+      }
+      .legend-avg-marker {
+        position: absolute;
+        top: 13px;
+        width: 2px;
+        height: 16px;
+        background: #e4e7ea;
+        transform: translateX(-50%);
+      }
+      .legend-avg-value {
+        position: absolute;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 10px;
+        color: #e4e7ea;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .legend-labels {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 4px;
+        font-size: 11px;
+        color: #8a93a0;
+        font-variant-numeric: tabular-nums;
+      }
+      .icon-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        flex: none;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 6px;
+        color: #e4e7ea;
+        cursor: pointer;
+      }
+      .icon-button:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+      .icon-button svg {
+        width: 14px;
+        height: 14px;
       }
       .control-row select {
         background: rgba(255, 255, 255, 0.07);
@@ -209,10 +293,101 @@
       #zoomControls button:first-child {
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       }
+
+      /* ---- info control ---- */
+      /* Same custom-overlay approach as #zoomControls: MapLibre's built-in
+         AttributionControl can't be restyled to match this UI (and its
+         compact/expanded behavior needed its own hacks), so this owns its
+         look and position outright instead. */
+      #infoControl {
+        position: absolute;
+        left: 10px;
+        bottom: 10px;
+      }
+      #infoControl .info-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 29px;
+        height: 29px;
+        padding: 0;
+        background: rgba(18, 20, 24, 0.88);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 6px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        color: #e4e7ea;
+        cursor: pointer;
+      }
+      #infoControl .info-button:hover {
+        background: rgba(35, 38, 44, 0.92);
+      }
+      #infoControl .info-button svg {
+        width: 15px;
+        height: 15px;
+      }
+      #infoControl .info-panel {
+        position: absolute;
+        left: 0;
+        bottom: 37px;
+        width: max-content;
+        max-width: 320px;
+        padding: 9px 11px;
+        background: rgba(18, 20, 24, 0.88);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 8px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        color: #c7ccd1;
+        font-size: 12px;
+        line-height: 1.45;
+      }
+      #infoControl .info-panel .info-line {
+        white-space: nowrap;
+      }
+      #infoControl .info-panel .info-line .k {
+        color: #8a93a0;
+        margin-right: 4px;
+      }
+      #infoControl .info-panel .info-line.attribution {
+        margin-top: 7px;
+        padding-top: 7px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        color: #5d6672;
+        font-size: 11px;
+        white-space: normal;
+      }
+      #infoControl:not(.open) .info-panel {
+        display: none;
+      }
     </style>
   </head>
   <body>
     <div id="map"></div>
+
+    <div id="infoControl">
+      <div class="info-panel" id="infoPanel">Loading wind data…</div>
+      <button
+        class="info-button"
+        id="infoToggle"
+        title="About this map"
+        aria-label="About this map"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 16v-4" />
+          <path d="M12 8h.01" />
+        </svg>
+      </button>
+    </div>
 
     <div id="zoomControls">
       <button id="zoomIn" title="Zoom in" aria-label="Zoom in">
@@ -280,7 +455,10 @@
       </div>
 
       <div class="panel-body">
-        <div class="control-row readout">
+        <div
+          class="control-row readout"
+          title="When forecast data was last updated."
+        >
           <svg
             xmlns="http://www.w3.org/2000/svg"
             width="24"
@@ -292,38 +470,16 @@
             stroke-linecap="round"
             stroke-linejoin="round"
           >
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" x2="16.65" y1="21" y2="16.65" />
-            <line x1="11" x2="11" y1="8" y2="14" />
-            <line x1="8" x2="14" y1="11" y2="11" />
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 6v6l4 2" />
           </svg>
-          <span class="label">Zoom level</span>
-          <span class="value" id="zoomValue">—</span>
-        </div>
-
-        <div class="control-row readout">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path
-              d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
-            />
-          </svg>
-          <span class="label">Refresh rate</span>
-          <span class="value" id="fpsValue">—</span>
+          <span class="label">Forecast</span>
+          <span class="value" id="forecastValue">—</span>
         </div>
 
         <div
-          class="control-row readout"
-          title="The average of the real wind speed (m/s) across every point in the fetched grid — a single number for how windy this forecast run is overall, independent of the speedFactor time-lapse dial above."
+          class="control-row legend-row"
+          title="Particle color shows speed: dark, saturated blue = slow, light blue = fast. Marker shows today's average."
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -340,13 +496,24 @@
             <path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" />
             <path d="M9.8 4.4A2 2 0 1 1 11 8H2" />
           </svg>
-          <span class="label">Avg. wind speed</span>
-          <span class="value" id="avgSpeedValue">—</span>
+          <div class="legend">
+            <span class="label">Speed (Color)</span>
+            <div class="legend-bar-wrap">
+              <div class="legend-bar"></div>
+              <div class="legend-avg-marker" id="legendAvgMarker">
+                <span class="legend-avg-value" id="legendAvgValue">—</span>
+              </div>
+            </div>
+            <div class="legend-labels">
+              <span id="legendMin">—</span>
+              <span id="legendMax">—</span>
+            </div>
+          </div>
         </div>
 
         <div
           class="control-row"
-          title="How many particles are simulated. More particles give denser, more continuous-looking coverage, but over a small area or with long trails they can merge into a solid wash. Fewer particles look sparser but read as clearer individual streaks, and run faster."
+          title="How many particles are simulated — more is denser but slower."
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -379,7 +546,7 @@
 
         <div
           class="control-row"
-          title='How much of the previous frame survives into the next one — the trail&apos;s "memory". Closer to 1 (e.g. 0.999) gives long, smooth, comet-like streaks that take seconds to fade. Lower (e.g. 0.96) makes trails vanish almost immediately, so particles look like short dashes or dots.'
+          title="How long particle trails linger before fading — higher is longer and smoother."
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -409,7 +576,7 @@
 
         <div
           class="control-row"
-          title="A real-time multiplier, not an arbitrary dial: 1 means particles move at literal real-world wind speed, which is only a few meters per second — barely a crawl at this zoom, so it looks almost frozen. Higher values play the simulation like a time-lapse (100 = as if 100 real seconds of wind pass every second) while keeping the underlying physics accurate."
+          title="Animation speed vs. real wind — 1 is real-time, higher plays it like a time-lapse."
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -425,72 +592,14 @@
             <path d="m12 14 4-4" />
             <path d="M3.34 19a10 10 0 1 1 17.32 0" />
           </svg>
-          <label class="label" for="speedFactor">Speed (×real time)</label>
+          <label class="label" for="speedFactor">Speed Multiplier</label>
           <input type="range" id="speedFactor" min="1" max="500" step="1" />
           <span class="value" id="speedFactorValue">—</span>
         </div>
 
         <div
           class="control-row"
-          title='The baseline chance each particle randomly respawns at a new random spot every frame, regardless of speed. This exists so particles don&apos;t all drift into low-wind "dead zones" and clump up over time. Higher values give a more flickering, sparkling look with shorter-lived trails; lower values give longer, more deliberate paths but can clump unevenly.'
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="m18 14 4 4-4 4" />
-            <path d="m18 2 4 4-4 4" />
-            <path
-              d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22"
-            />
-            <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2" />
-            <path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" />
-          </svg>
-          <label class="label" for="dropRate">Respawn rate</label>
-          <input type="range" id="dropRate" min="0" max="0.1" step="0.001" />
-          <span class="value" id="dropRateValue">—</span>
-        </div>
-
-        <div
-          class="control-row"
-          title="An extra respawn chance added only for fast-moving particles, on top of the respawn rate. Higher values make fast-wind areas look busier, with a more constant stream of fresh particles passing through; lower values make respawn rate more uniform between fast and slow areas."
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path
-              d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"
-            />
-          </svg>
-          <label class="label" for="dropRateBump">Fast-area respawn</label>
-          <input
-            type="range"
-            id="dropRateBump"
-            min="0"
-            max="0.2"
-            step="0.001"
-          />
-          <span class="value" id="dropRateBumpValue">—</span>
-        </div>
-
-        <div
-          class="control-row"
-          title="Purely a reference overlay: shows the actual lat/lon points the wind texture was sampled at. It doesn't affect the simulation at all — it just shows how coarse or fine the underlying data really is."
+          title="Shows the raw grid points the wind data was sampled at."
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -514,6 +623,72 @@
             <input type="checkbox" id="showGrid" />
             <span class="track"><span class="thumb"></span></span>
           </label>
+        </div>
+
+        <div
+          class="control-row"
+          title="Show or hide place names on the basemap."
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 4v16" />
+            <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" />
+            <path d="M9 20h6" />
+          </svg>
+          <label class="label" for="showLabels">Map labels</label>
+          <label class="switch">
+            <input type="checkbox" id="showLabels" checked />
+            <span class="track"><span class="thumb"></span></span>
+          </label>
+        </div>
+
+        <div class="control-row" title="Save the current view as a PNG image.">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path
+              d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"
+            />
+            <path d="M15 5.764v15" />
+            <path d="M9 3.236v15" />
+          </svg>
+          <span class="label">Screenshot</span>
+          <button
+            class="icon-button"
+            id="downloadScreenshot"
+            aria-label="Download screenshot"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 15V3" />
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <path d="m7 10 5 5 5-5" />
+            </svg>
+          </button>
         </div>
       </div>
     </div>

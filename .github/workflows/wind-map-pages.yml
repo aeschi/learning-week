@@ -1,0 +1,91 @@
+name: Wind map
+
+on:
+  # The fetch script exits without API calls unless a new ICON-D2 run is out
+  # and the deployed data is at least 6h old, so polling often is cheap.
+  schedule:
+    - cron: "*/30 * * * *"
+  push:
+    branches: [main]
+    paths: ["wind-map/**", ".github/workflows/wind-map-pages.yml"]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Fetch even if the deployed data is recent"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: wind-map-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.changed.outputs.deploy }}
+    defaults:
+      run:
+        working-directory: wind-map
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: wind-map/package-lock.json
+
+      - run: npm ci
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      # The live site is the state between runs: start from the data it
+      # currently serves so the fetch script can tell whether it's stale.
+      - name: Restore deployed wind data
+        run: |
+          tmp=$(mktemp -d)
+          if curl -fsSL "${{ steps.pages.outputs.base_url }}/wind/wind.json" -o "$tmp/wind.json" &&
+             curl -fsSL "${{ steps.pages.outputs.base_url }}/wind/wind.png" -o "$tmp/wind.png"; then
+            mv "$tmp/wind.json" "$tmp/wind.png" public/wind/
+          else
+            echo "No deployed wind data yet, using the committed files."
+          fi
+          jq -r '.fetchedAt' public/wind/wind.json > "$RUNNER_TEMP/fetched-before"
+
+      - name: Fetch wind data
+        # A code push should still deploy if Open-Meteo's daily limit is hit.
+        continue-on-error: ${{ github.event_name == 'push' }}
+        run: npm run fetch-wind -- ${{ inputs.force && '--force' || '' }}
+
+      - id: changed
+        run: |
+          if [ "$(jq -r '.fetchedAt' public/wind/wind.json)" != "$(cat "$RUNNER_TEMP/fetched-before")" ] ||
+             [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.changed.outputs.deploy == 'true'
+        run: npx vite build --base="${{ steps.pages.outputs.base_path }}/"
+
+      - if: steps.changed.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: wind-map/dist
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
