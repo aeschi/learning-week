@@ -42,7 +42,19 @@ function createTexture(gl, filter, data, width, height) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-  if (data instanceof Uint8Array) {
+  if (data instanceof Float32Array) {
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA32F,
+      width,
+      height,
+      0,
+      gl.RGBA,
+      gl.FLOAT,
+      data,
+    );
+  } else if (data instanceof Uint8Array) {
     gl.texImage2D(
       gl.TEXTURE_2D,
       0,
@@ -145,6 +157,19 @@ const FADE_FRAG = `
   }
 `;
 
+// Particle positions live in a texture. With float render targets they are
+// stored directly; otherwise they are split across 8-bit RGBA channels, which
+// gives only 16 bits per axis (~1 m over the Berlin area).
+const DECODE_POS_GLSL = `
+  vec2 decodePos(const vec4 c) {
+  #ifdef FLOAT_STATE
+    return c.rg;
+  #else
+    return vec2(c.r / 255.0 + c.b, c.g / 255.0 + c.a);
+  #endif
+  }
+`;
+
 const DRAW_VERT = `
   // highp matters here: u_world_size (512 * 2^zoom) grows into the hundreds of
   // millions at high zoom, and on GPUs that implement mediump as real 16-bit
@@ -159,7 +184,7 @@ const DRAW_VERT = `
   uniform vec4 u_bounds; // west, south, east, north (lon/lat)
   uniform float u_world_size; // mercator world size in pixels at the current zoom
   varying vec2 v_particle_pos;
-
+  ${DECODE_POS_GLSL}
   const float PI = 3.14159265358979323846;
 
   vec2 lngLatToMercator(vec2 lngLat) {
@@ -173,7 +198,7 @@ const DRAW_VERT = `
     vec4 color = texture2D(u_particles, vec2(
       fract(a_index / u_particles_res),
       floor(a_index / u_particles_res) / u_particles_res));
-    v_particle_pos = vec2(color.r / 255.0 + color.b, color.g / 255.0 + color.a);
+    v_particle_pos = decodePos(color);
 
     vec2 lngLat = mix(u_bounds.xw, u_bounds.zy, v_particle_pos);
     vec2 merc = lngLatToMercator(lngLat) * u_world_size;
@@ -226,7 +251,7 @@ const UPDATE_FRAG = `
   varying vec2 v_tex_pos;
 
   const float METERS_PER_DEGREE_LAT = 111320.0;
-
+  ${DECODE_POS_GLSL}
   float rand(const vec2 co) {
     float t = dot(vec2(12.9898, 78.233), co);
     return fract(sin(t) * 43758.5453123);
@@ -239,9 +264,7 @@ const UPDATE_FRAG = `
 
   void main() {
     vec4 color = texture2D(u_particles, v_tex_pos);
-    vec2 pos = vec2(
-      color.r / 255.0 + color.b,
-      color.g / 255.0 + color.a);
+    vec2 pos = decodePos(color);
 
     vec2 velocity = lookupWind(pos);
     float speedT = clamp(
@@ -277,19 +300,25 @@ const UPDATE_FRAG = `
       rand(seed + 2.1));
     pos = mix(pos, randomPos, drop);
 
-    gl_FragColor = vec4(
-      fract(pos * 255.0),
-      floor(pos * 255.0) / 255.0);
+  #ifdef FLOAT_STATE
+    gl_FragColor = vec4(pos, 0.0, 1.0);
+  #else
+    // Each frame's offset is often smaller than one 16-bit step; plain
+    // rounding would throw it away every frame and freeze slow particles.
+    // Random rounding keeps the movement correct on average.
+    vec2 dither = (vec2(rand(seed + 3.7), rand(seed + 5.3)) - 0.5) / 65025.0;
+    vec2 encPos = fract(1.0 + pos + dither);
+    gl_FragColor = vec4(fract(encPos * 255.0), floor(encPos * 255.0) / 255.0);
+  #endif
   }
 `;
 
 export class WindGL {
   constructor(gl) {
     this.gl = gl;
-    // dropRate/dropRateBump are the same defaults as Vladimir Agafonkin's
-    // webgl-wind demo
-    // (https://github.com/mapbox/webgl-wind/blob/master/src/index.js) — no
-    // longer user-adjustable, but still tuned the same way.
+    this.floatState =
+      gl.RGBA32F !== undefined &&
+      gl.getExtension("EXT_color_buffer_float") !== null;
     // Seconds for a full-brightness trail pixel to fade out completely.
     this.trailSeconds = 8;
     // speedFactor is calibrated to real time: 1 = true real-world wind speed
@@ -298,15 +327,24 @@ export class WindGL {
     // 200 plays the animation as if 200 real seconds pass every second, like a
     // time-lapse, while the underlying physics stays honest.
     this.speedFactor = 200;
+    // dropRate/dropRateBump are the same defaults as Vladimir Agafonkin's
+    // webgl-wind demo
+    // (https://github.com/mapbox/webgl-wind/blob/master/src/index.js) — no
+    // longer user-adjustable, but still tuned the same way.
     this.dropRate = 0.003;
     this.dropRateBump = 0.01;
     this.numParticles = 16384;
     this.lastUpdateTime = null;
 
-    this.drawProgram = createProgram(gl, DRAW_VERT, DRAW_FRAG);
+    const stateDefine = this.floatState ? "#define FLOAT_STATE\n" : "";
+    this.drawProgram = createProgram(gl, stateDefine + DRAW_VERT, DRAW_FRAG);
     this.screenProgram = createProgram(gl, QUAD_VERT, SCREEN_FRAG);
     this.fadeProgram = createProgram(gl, QUAD_VERT, FADE_FRAG);
-    this.updateProgram = createProgram(gl, UPDATE_VERT, UPDATE_FRAG);
+    this.updateProgram = createProgram(
+      gl,
+      UPDATE_VERT,
+      stateDefine + UPDATE_FRAG,
+    );
     this.colorRampTexture = createColorRampTexture(gl, RAMP_COLORS);
 
     this.quadBuffer = gl.createBuffer();
@@ -328,10 +366,12 @@ export class WindGL {
     ));
     this.numParticles = particleRes * particleRes;
 
-    const particleState = new Uint8Array(this.numParticles * 4);
-    for (let i = 0; i < particleState.length; i++) {
-      particleState[i] = Math.floor(Math.random() * 256);
-    }
+    const size = this.numParticles * 4;
+    const particleState = this.floatState
+      ? Float32Array.from({ length: size }, () => Math.random())
+      : Uint8Array.from({ length: size }, () =>
+          Math.floor(Math.random() * 256),
+        );
 
     this.particleStateTexture0 = createTexture(
       gl,

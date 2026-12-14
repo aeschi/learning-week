@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Germany Wind Map (test)</title>
+    <title>Windkarte Berlin</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link
       rel="stylesheet"
@@ -419,7 +419,7 @@
       </button>
     </div>
 
-    <div id="controls">
+    <div id="controls" class="collapsed">
       <div class="panel-header" id="controlsToggle">
         <svg
           class="brand-icon"
@@ -437,7 +437,7 @@
           <path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" />
           <path d="M9.8 4.4A2 2 0 1 1 11 8H2" />
         </svg>
-        <span class="title">Wind Map</span>
+        <span class="title">Windkarte Berlin</span>
         <svg
           class="chevron"
           xmlns="http://www.w3.org/2000/svg"
@@ -473,7 +473,7 @@
             <circle cx="12" cy="12" r="10" />
             <path d="M12 6v6l4 2" />
           </svg>
-          <span class="label">Forecast</span>
+          <span class="label">Aktualität</span>
           <span class="value" id="forecastValue">—</span>
         </div>
 
@@ -497,7 +497,7 @@
             <path d="M9.8 4.4A2 2 0 1 1 11 8H2" />
           </svg>
           <div class="legend">
-            <span class="label">Speed (Color)</span>
+            <span class="label">Windgeschwindigkeit</span>
             <div class="legend-bar-wrap">
               <div class="legend-bar"></div>
               <div class="legend-avg-marker" id="legendAvgMarker">
@@ -533,7 +533,7 @@
             <path d="M22 4h-4" />
             <circle cx="4" cy="20" r="2" />
           </svg>
-          <label class="label" for="particleCount">Particles</label>
+          <label class="label" for="particleCount">Partikelzahl</label>
           <select id="particleCount">
             <option value="1024">1,024</option>
             <option value="4096">4,096</option>
@@ -586,8 +586,8 @@
             <path d="m12 14 4-4" />
             <path d="M3.34 19a10 10 0 1 1 17.32 0" />
           </svg>
-          <label class="label" for="speedFactor">Speed Multiplier</label>
-          <input type="range" id="speedFactor" min="1" max="500" step="1" />
+          <label class="label" for="speedFactor">Speed</label>
+          <input type="range" id="speedFactor" min="100" max="400" step="100" />
           <span class="value" id="speedFactorValue">—</span>
         </div>
 
@@ -612,7 +612,7 @@
             <path d="M9 3v18" />
             <path d="M15 3v18" />
           </svg>
-          <label class="label" for="showGrid">Data grid (2.2km)</label>
+          <label class="label" for="showGrid">Datenauflösung (2.2km)</label>
           <label class="switch">
             <input type="checkbox" id="showGrid" />
             <span class="track"><span class="thumb"></span></span>
@@ -638,7 +638,7 @@
             <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" />
             <path d="M9 20h6" />
           </svg>
-          <label class="label" for="showLabels">Map labels</label>
+          <label class="label" for="showLabels">Ortsnamen</label>
           <label class="switch">
             <input type="checkbox" id="showLabels" checked />
             <span class="track"><span class="thumb"></span></span>

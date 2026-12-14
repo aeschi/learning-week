@@ -2,9 +2,9 @@ name: Wind map
 
 on:
   # The fetch script exits without API calls unless a new ICON-D2 run is out
-  # and the deployed data is at least 6h old, so polling often is cheap.
+  # and the deployed data is at least 6h old, so most runs cost nothing.
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "0 */3 * * *"
   push:
     branches: [main]
     paths: ["wind-map/**", ".github/workflows/wind-map-pages.yml"]
