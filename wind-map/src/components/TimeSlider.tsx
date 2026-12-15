@@ -1,8 +1,8 @@
 import { Pause, Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { formatSliderTime } from "../lib/format";
 import type { WindFrame } from "../wind/types";
-import { iconButtonClass, valueBaseClass } from "./classes";
+import { valueBaseClass } from "./classes";
 
 const PLAYBACK_SECONDS_PER_HOUR = 1;
 
@@ -79,14 +79,14 @@ export function TimeSlider({ frames, frameIndex, onFrameChange }: Props) {
   const label = playing ? "Pause forecast" : "Play forecast";
 
   return (
-    <div className="panel absolute bottom-2.5 left-1/2 w-[min(520px,calc(100%-110px))] -translate-x-1/2 rounded-[10px] px-3 py-2 text-[13px] text-ink">
+    <div className="glass absolute right-3 bottom-3 left-[68px] py-1 pr-5 pl-1 text-[13px] text-ink [--glass-r:999px] sm:right-auto sm:left-1/2 sm:w-[min(540px,calc(100%-150px))] sm:-translate-x-1/2">
       <div
-        className="flex items-center gap-[9px]"
+        className="flex items-center gap-3"
         title="Move through the 48-hour forecast."
       >
         <button
           type="button"
-          className={iconButtonClass}
+          className="glass-button size-10 p-0 text-ink [&_svg]:size-4"
           aria-label={label}
           title={label}
           onClick={togglePlay}
@@ -105,10 +105,13 @@ export function TimeSlider({ frames, frameIndex, onFrameChange }: Props) {
           max={lastIndex}
           step="any"
           aria-label="Forecast time"
+          style={
+            { "--fill": `${(position / lastIndex) * 100}%` } as CSSProperties
+          }
           value={position}
           onChange={(e) => handleInput(Number(e.target.value))}
         />
-        <span className={`${valueBaseClass} min-w-[92px] text-accent`}>
+        <span className={`${valueBaseClass} min-w-[92px] text-ink`}>
           {formatSliderTime(new Date(frames[frameIndex].forecastTime!))}
         </span>
       </div>

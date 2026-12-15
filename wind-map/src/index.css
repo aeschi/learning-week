@@ -3,15 +3,25 @@
 @theme {
   --font-sans:
     "Host Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --color-panel: rgb(18 20 24 / 0.88);
-  --color-panel-hover: rgb(35 38 44 / 0.92);
-  --color-ink: #e4e7ea;
-  --color-ink-soft: #c7ccd1;
-  --color-muted: #8a93a0;
-  --color-faint: #5d6672;
-  --color-accent: #3d8fdb;
-  --color-readout: #6fcf97;
-  --shadow-panel: 0 8px 24px rgb(0 0 0 / 0.4);
+  --color-ink: #ffffff;
+  --color-ink-soft: #e4e7ea;
+  --color-muted: #a9b1bb;
+  --color-faint: #7d8691;
+  --color-accent: rgb(71 121 251);
+}
+
+/* Values from the Figma Liquid Glass reference (frame 4:26). */
+:root {
+  --glass-rim-fill: rgb(255 255 255 / 0.01);
+  --glass-rim-blur: 2px;
+  --glass-fill: rgb(84 84 84 / 0.1);
+  --glass-blur: 45px;
+  --glass-body-opacity: 0.5;
+  --glass-saturate: 1;
+  --glass-dark-rim: 0.25;
+  --glass-pill: rgb(255 255 255 / 0.14);
+  --glass-button-hover: rgb(255 255 255 / 0.08);
+  --glass-text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
 }
 
 @layer base {
@@ -23,11 +33,64 @@
   }
 }
 
-@utility panel {
-  background-color: var(--color-panel);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgb(255 255 255 / 0.08);
-  box-shadow: var(--shadow-panel);
+/* The element itself must not get a backdrop-filter: it would become the
+   backdrop root and the pseudo-elements would blur nothing but it. */
+@utility glass {
+  isolation: isolate;
+  border-radius: var(--glass-r, 22px);
+  text-shadow: var(--glass-text-shadow);
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+  }
+  &::before {
+    inset: 0;
+    border-radius: inherit;
+    background: var(--glass-rim-fill);
+    backdrop-filter: blur(var(--glass-rim-blur)) saturate(var(--glass-saturate));
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.2),
+      inset 1.5px 1.5px 1px -1px rgb(255 255 255 / 0.8),
+      inset -1.5px -1.5px 1px -1px rgb(255 255 255 / 0.8),
+      inset 0 0 8px rgb(0 0 0 / var(--glass-dark-rim));
+  }
+  &::after {
+    inset: 5px;
+    border-radius: calc(var(--glass-r, 22px) - 5px);
+    background: var(--glass-fill);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    opacity: var(--glass-body-opacity);
+  }
+}
+
+@utility glass-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    scale 150ms;
+
+  &:hover {
+    background-color: var(--glass-button-hover);
+  }
+  &:active {
+    background-color: var(--glass-pill);
+    scale: 0.94;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &:active {
+      scale: none;
+    }
+  }
 }
 
 @utility range-slider {
@@ -35,25 +98,50 @@
   width: 0;
   height: 4px;
   appearance: none;
-  border-radius: 2px;
-  background: rgb(255 255 255 / 0.15);
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--color-accent) var(--fill, 0%),
+    rgb(255 255 255 / 0.18) var(--fill, 0%)
+  );
   outline: none;
+  cursor: pointer;
 
   &::-webkit-slider-thumb {
     appearance: none;
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
-    background: var(--color-accent);
-    border: 2px solid #121418;
-    cursor: pointer;
+    width: 26px;
+    height: 16px;
+    border: none;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+    transition:
+      scale 150ms,
+      background-color 150ms,
+      box-shadow 150ms;
   }
   &::-moz-range-thumb {
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
-    background: var(--color-accent);
-    border: 2px solid #121418;
-    cursor: pointer;
+    width: 26px;
+    height: 16px;
+    border: none;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+  }
+  &:active::-webkit-slider-thumb {
+    scale: 1.35;
+    background: rgb(255 255 255 / 0.3);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.8),
+      0 2px 8px rgb(0 0 0 / 0.3);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --glass-rim-fill: rgb(18 20 24 / 0.94);
+    --glass-fill: rgb(18 20 24 / 0.94);
+    --glass-body-opacity: 1;
+    --glass-text-shadow: none;
   }
 }

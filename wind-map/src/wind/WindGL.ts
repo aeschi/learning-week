@@ -34,9 +34,9 @@ export const DEFAULT_TRAIL_SECONDS = 4;
 // speedFactor is calibrated to real time: 1 = true real-world wind speed
 // (see the update shader). Real wind is only a few m/s, which barely covers
 // one screen pixel per second at a usable zoom, so 1 looks almost frozen —
-// 200 plays the animation as if 200 real seconds pass every second, like a
+// 100 plays the animation as if 100 real seconds pass every second, like a
 // time-lapse, while the underlying physics stays honest.
-export const DEFAULT_SPEED_FACTOR = 200;
+export const DEFAULT_SPEED_FACTOR = 100;
 export const DEFAULT_NUM_PARTICLES = 16384;
 
 function createShader(gl: GL, type: GLenum, source: string): WebGLShader {

@@ -1,23 +1,22 @@
 import { Minus, Plus } from "lucide-react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 
-const buttonClass =
-  "flex size-[29px] cursor-pointer items-center justify-center p-0 text-ink hover:bg-white/8";
+const buttonClass = "glass-button size-10 p-0 text-ink";
 
 // A plain overlay rather than MapLibre's own IControl: MapLibre stacks
 // same-corner controls in add order, which made the attribution icon jump back
 // above these once it got recreated with real data on load.
 export function ZoomControls({ map }: { map: MapLibreMap }) {
   return (
-    <div className="panel absolute right-2.5 bottom-11 flex flex-col overflow-hidden rounded-md">
+    <div className="glass absolute right-3 bottom-3 hidden flex-col gap-0.5 p-1 sm:flex [--glass-r:999px]">
       <button
         type="button"
-        className={`${buttonClass} border-b border-white/8`}
+        className={buttonClass}
         title="Zoom in"
         aria-label="Zoom in"
         onClick={() => map.zoomIn()}
       >
-        <Plus className="size-[15px]" />
+        <Plus className="size-[18px]" />
       </button>
       <button
         type="button"
@@ -26,7 +25,7 @@ export function ZoomControls({ map }: { map: MapLibreMap }) {
         aria-label="Zoom out"
         onClick={() => map.zoomOut()}
       >
-        <Minus className="size-[15px]" />
+        <Minus className="size-[18px]" />
       </button>
     </div>
   );

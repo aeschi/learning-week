@@ -1,5 +1,5 @@
 import { Info } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatDateTime } from "../lib/format";
 import type { WindFrame } from "../wind/types";
 
@@ -16,11 +16,23 @@ function InfoLine({ label, children }: { label: string; children: ReactNode }) {
 // restyled to match this UI.
 export function InfoControl({ frame }: { frame: WindFrame }) {
   const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Capture phase, since MapLibre stops some pointer events on the map.
+  useEffect(() => {
+    if (!open) return;
+    function closeOutside(e: PointerEvent) {
+      if (!ref.current!.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOutside, true);
+    return () =>
+      document.removeEventListener("pointerdown", closeOutside, true);
+  }, [open]);
 
   return (
-    <div className="absolute bottom-2.5 left-2.5">
+    <div ref={ref} className="absolute bottom-3 left-3">
       {open && (
-        <div className="panel absolute bottom-[37px] left-0 w-max max-w-80 rounded-lg px-[11px] py-[9px] text-xs leading-[1.45] text-ink-soft">
+        <div className="glass absolute bottom-[52px] left-0 w-max max-w-80 px-3.5 py-2.5 text-xs leading-[1.45] text-ink-soft [--glass-r:18px]">
           <InfoLine label="Wind:">{frame.source}</InfoLine>
           {frame.forecastTime && (
             <InfoLine label="Forecast:">
@@ -35,21 +47,23 @@ export function InfoControl({ frame }: { frame: WindFrame }) {
           <InfoLine label="Fetched:">
             {formatDateTime(new Date(frame.fetchedAt))}
           </InfoLine>
-          <div className="mt-[7px] border-t border-white/8 pt-[7px] text-[11px] text-faint">
+          <div className="mt-[7px] border-t border-white/12 pt-[7px] text-[11px] text-faint">
             OpenFreeMap © OpenMapTiles Data from OpenStreetMap
           </div>
         </div>
       )}
-      <button
-        type="button"
-        className="panel flex size-[29px] cursor-pointer items-center justify-center rounded-md p-0 text-ink hover:bg-panel-hover"
-        title="About this map"
-        aria-label="About this map"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Info className="size-[15px]" />
-      </button>
+      <div className="glass relative p-1 [--glass-r:999px]">
+        <button
+          type="button"
+          className="glass-button size-10 p-0 text-ink"
+          title="About this map"
+          aria-label="About this map"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <Info className="size-[18px]" />
+        </button>
+      </div>
     </div>
   );
 }
