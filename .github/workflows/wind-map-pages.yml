@@ -72,7 +72,7 @@ jobs:
           fi
 
       - if: steps.changed.outputs.deploy == 'true'
-        run: npx vite build --base="${{ steps.pages.outputs.base_path }}/"
+        run: npm run build -- --base="${{ steps.pages.outputs.base_path }}/"
 
       - if: steps.changed.outputs.deploy == 'true'
         uses: actions/upload-pages-artifact@v3

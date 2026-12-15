@@ -1,37 +1,29 @@
 import js from "@eslint/js";
+import reactHooks from "eslint-plugin-react-hooks";
+import reactRefresh from "eslint-plugin-react-refresh";
+import globals from "globals";
+import tseslint from "typescript-eslint";
 
-export default [
-  js.configs.recommended,
+export default tseslint.config(
+  { ignores: ["node_modules", "dist", "public"] },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    extends: [
+      js.configs.recommended,
+      tseslint.configs.recommended,
+      reactHooks.configs.flat.recommended,
+      reactRefresh.configs.vite,
+    ],
     languageOptions: {
       ecmaVersion: 2022,
-      sourceType: "module",
-      globals: {
-        window: "readonly",
-        document: "readonly",
-        fetch: "readonly",
-        createImageBitmap: "readonly",
-        console: "readonly",
-        performance: "readonly",
-        requestAnimationFrame: "readonly",
-        cancelAnimationFrame: "readonly",
-        location: "readonly",
-        URLSearchParams: "readonly",
-        URL: "readonly",
-      },
+      globals: globals.browser,
     },
   },
   {
-    files: ["scripts/**/*.mjs", "*.config.js"],
+    files: ["scripts/**/*.mjs", "*.config.{js,ts}"],
+    extends: [js.configs.recommended, tseslint.configs.recommended],
     languageOptions: {
-      globals: {
-        process: "readonly",
-        setTimeout: "readonly",
-        URL: "readonly",
-      },
+      globals: globals.node,
     },
   },
-  {
-    ignores: ["node_modules", "dist", "public"],
-  },
-];
+);

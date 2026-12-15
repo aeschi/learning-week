@@ -8,6 +8,7 @@ Built during a learning week.
 
 ## Features
 
+- Built with React, TypeScript, Vite and Tailwind CSS
 - WebGL particle animation rendered as a custom MapLibre layer, colored by wind speed
 - Hourly frames from the latest ICON-D2 run (48 h ahead); the map shows the hour that is current when you open it
 - Legend with min, average and max wind speed for the shown hour
@@ -18,8 +19,8 @@ Built during a learning week.
 ## How it works
 
 1. [`wind-map/scripts/fetch-wind-data.mjs`](wind-map/scripts/fetch-wind-data.mjs) samples a 0.02° grid over the area from the [Open-Meteo](https://open-meteo.com/) forecast API (`models=icon_d2`), converts speed and direction into u/v components, and packs all forecast hours into one stacked PNG (`public/wind/wind.png`) with per-frame value ranges in `public/wind/wind.json`.
-2. [`wind-map/src/main.js`](wind-map/src/main.js) sets up the MapLibre map, picks the current frame and wires up the controls.
-3. [`wind-map/src/wind-gl.js`](wind-map/src/wind-gl.js) runs the particle simulation on the GPU: particle positions live in a texture, are advected by the wind texture each frame, and are drawn into a fading trail buffer.
+2. [`wind-map/src/hooks/useWindMap.ts`](wind-map/src/hooks/useWindMap.ts) sets up the MapLibre map, loads the wind data and adds the particle layer ([`wind-map/src/map/WindLayer.ts`](wind-map/src/map/WindLayer.ts)). [`wind-map/src/App.tsx`](wind-map/src/App.tsx) renders the React controls in [`wind-map/src/components/`](wind-map/src/components/) on top.
+3. [`wind-map/src/wind/WindGL.ts`](wind-map/src/wind/WindGL.ts) runs the particle simulation on the GPU: particle positions live in a texture, are advected by the wind texture each frame, and are drawn into a fading trail buffer.
 
 ## Getting started
 
@@ -49,11 +50,13 @@ node scripts/generate-test-wind.mjs
 
 ### Other scripts
 
-| Command          | Description                   |
-| ---------------- | ----------------------------- |
-| `npm run build`  | Production build into `dist/` |
-| `npm run lint`   | ESLint                        |
-| `npm run format` | Prettier                      |
+| Command             | Description                                |
+| ------------------- | ------------------------------------------ |
+| `npm run build`     | Type-check and production build to `dist/` |
+| `npm run preview`   | Serve the production build                 |
+| `npm run typecheck` | TypeScript only                            |
+| `npm run lint`      | ESLint                                     |
+| `npm run format`    | Prettier                                   |
 
 ## Deployment
 
@@ -74,10 +77,13 @@ node scripts/generate-test-wind.mjs
 ### Libraries, fonts and icons
 
 - [MapLibre GL JS](https://maplibre.org/) (BSD-3-Clause)
+- [React](https://react.dev/) (MIT)
+- [TypeScript](https://www.typescriptlang.org/) (Apache-2.0)
 - [Vite](https://vite.dev/) (MIT)
+- [Tailwind CSS](https://tailwindcss.com/) (MIT)
 - [pngjs](https://github.com/pngjs/pngjs) (MIT)
 - [Host Grotesk](https://fonts.google.com/specimen/Host+Grotesk) via Google Fonts (SIL Open Font License 1.1)
-- Icons from [Lucide](https://lucide.dev/) (ISC)
+- Icons from [Lucide](https://lucide.dev/) via `lucide-react` (ISC)
 
 ## License
 

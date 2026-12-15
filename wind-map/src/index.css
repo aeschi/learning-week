@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    "Host Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-panel: rgb(18 20 24 / 0.88);
+  --color-panel-hover: rgb(35 38 44 / 0.92);
+  --color-ink: #e4e7ea;
+  --color-ink-soft: #c7ccd1;
+  --color-muted: #8a93a0;
+  --color-faint: #5d6672;
+  --color-accent: #3d8fdb;
+  --color-readout: #6fcf97;
+  --shadow-panel: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    line-height: normal;
+  }
+}
+
+@utility panel {
+  background-color: var(--color-panel);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow: var(--shadow-panel);
+}
+
+@utility range-slider {
+  flex: 1;
+  width: 0;
+  height: 4px;
+  appearance: none;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.15);
+  outline: none;
+
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--color-accent);
+    border: 2px solid #121418;
+    cursor: pointer;
+  }
+  &::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--color-accent);
+    border: 2px solid #121418;
+    cursor: pointer;
+  }
+}
